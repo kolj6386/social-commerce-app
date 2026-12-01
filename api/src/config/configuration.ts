@@ -1,4 +1,20 @@
-export default () => ({
+const railwayPublicUrl = (): string | undefined => {
+  const domain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim()
+  if (!domain) {
+    return undefined
+  }
+  const host = domain.replace(/^https?:\/\//i, '').replace(/\/$/, '')
+  return `https://${host}`
+}
+
+export default () => {
+  const backendFromEnv = process.env.SHOPIFY_BACKEND_URL?.trim()
+  const backendUrl = backendFromEnv || railwayPublicUrl()
+  const oauthRedirectUri =
+    process.env.SHOPIFY_OAUTH_REDIRECT_URI?.trim() ||
+    (backendUrl ? `${backendUrl}/auth/shopify/callback` : undefined)
+
+  return {
   port: parseInt(process.env.PORT ?? '5120', 10),
   tokenEncryptionKey: process.env.TOKEN_ENCRYPTION_KEY,
   /** Max comments nested under each post in feed list responses. */
@@ -19,8 +35,8 @@ export default () => ({
     apiSecret: process.env.SHOPIFY_API_SECRET,
     // Session token `aud` — usually same as API key. Issuer is derived per-shop from `dest`.
     validAudience: process.env.SHOPIFY_VALID_AUDIENCE ?? process.env.SHOPIFY_API_KEY,
-    oauthRedirectUri: process.env.SHOPIFY_OAUTH_REDIRECT_URI,
-    backendUrl: process.env.SHOPIFY_BACKEND_URL,
+    oauthRedirectUri,
+    backendUrl,
     appUrl: process.env.SHOPIFY_APP_URL,
     appUiPath: process.env.SHOPIFY_APP_UI_PATH ?? '/app',
     appHandle: process.env.SHOPIFY_APP_HANDLE ?? 'social-commerce-public-dev',
@@ -32,4 +48,5 @@ export default () => ({
       apiVersion: process.env.SHOPIFY_PARTNER_API_VERSION ?? '2026-07',
     },
   },
-})
+}
+}

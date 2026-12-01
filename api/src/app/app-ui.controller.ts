@@ -90,12 +90,24 @@ export class AppUiController {
       return res.status(500).send('Configuration error')
     }
 
+    const shop = typeof req.query.shop === 'string' ? req.query.shop : '(missing)'
+    const host = typeof req.query.host === 'string' ? 'present' : 'missing'
+    const embedded = req.query.embedded
+
+    if (!req.query.host) {
+      this.logger.warn(
+        `[app] missing host query param — App Bridge idToken often fails — shop=${shop}`,
+      )
+    }
+
     const targetUrl = new URL(
       req.originalUrl,
       frontendUrl.endsWith('/') ? frontendUrl : `${frontendUrl}/`,
     )
 
-    this.logger.log(`[app] redirecting embedded frame to frontend UI — url=${targetUrl.toString()}`)
+    this.logger.log(
+      `[app] redirecting to frontend — shop=${shop}, host=${host}, embedded=${embedded}, target=${targetUrl.toString()}`,
+    )
     return res.redirect(targetUrl.toString())
   }
 

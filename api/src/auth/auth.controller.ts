@@ -48,11 +48,14 @@ export class AuthController {
       return res.redirect(oauthUrl)
     }
 
-    // Check if they have a plan if they don't redirect to the pricing page which is
-    // {{query.shop}}/charges/{{app name(e.g. 'social-commerce-public-dev')}}/pricing_plans
+    if (!query.host) {
+      this.logger.warn(
+        `[entry] missing host — embedded App Bridge (idToken/session) will fail — shop=${query.shop}`,
+      )
+    }
 
     const uiUrl = this.buildAppUiUrl(query.shop, query.host)
-    this.logger.log(`[entry] already installed — redirecting to UI — shop=${query.shop}`)
+    this.logger.log(`[entry] already installed — redirecting to UI — shop=${query.shop}, url=${uiUrl}`)
     return res.redirect(uiUrl)
   }
 
@@ -196,15 +199,15 @@ export class AuthController {
 
     const response = await fetch(`https://${shop}/admin/oauth/access_token`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        client_id: clientId,
-        client_secret: clientSecret,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        client_id: clientId ?? '',
+        client_secret: clientSecret ?? '',
         grant_type: 'urn:ietf:params:oauth:grant-type:token-exchange',
         subject_token: sessionToken,
         subject_token_type: 'urn:ietf:params:oauth:token-type:id_token',
         requested_token_type: 'urn:shopify:params:oauth:token-type:offline-access-token',
-        expiring: 1,
+        expiring: '1',
       }),
     })
 
@@ -274,9 +277,12 @@ export class AuthController {
   }
 
   private buildAppUiUrl(shop: string, host?: string): string {
+    // Prefer backend /app proxy (forwards query params to SHOPIFY_APP_URL) so redirects are logged.
+    const backendUrl = this.config.get<string>('shopify.backendUrl')
     const appUrl = this.config.get<string>('shopify.appUrl') ?? ''
     const appUiPath = this.config.get<string>('shopify.appUiPath') ?? '/app'
-    const uiUrl = new URL(appUiPath, appUrl.endsWith('/') ? appUrl : `${appUrl}/`)
+    const base = backendUrl ?? appUrl
+    const uiUrl = new URL(appUiPath, base.endsWith('/') ? base : `${base}/`)
     uiUrl.searchParams.set('shop', shop)
     if (host) {
       uiUrl.searchParams.set('host', host)

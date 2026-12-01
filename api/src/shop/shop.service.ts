@@ -90,10 +90,10 @@ export class ShopService {
 
     const shop = this.shopRepository.create({
       shopDomain,
-      accessToken: credentials.accessToken,
-      refreshToken: credentials.refreshToken,
-      accessTokenExpiresAt: credentials.accessTokenExpiresAt,
-      refreshTokenExpiresAt: credentials.refreshTokenExpiresAt,
+      accessToken: '',
+      refreshToken: null,
+      accessTokenExpiresAt: null,
+      refreshTokenExpiresAt: null,
       scopes: credentials.scopes,
       shopifyShopGid: null,
       subscriptionPlan: null,
@@ -107,6 +107,8 @@ export class ShopService {
       uninstalledAt: null,
       updatedAt: now,
     })
+
+    this.applyTokenCredentials(shop, credentials)
 
     const saved = await this.shopRepository.save(shop)
     this.corsOrigins.addShop(shopDomain)
