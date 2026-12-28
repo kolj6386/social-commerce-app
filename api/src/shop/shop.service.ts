@@ -6,6 +6,7 @@ import { decryptSecret, encryptSecret } from '../common/crypto/secret-crypto'
 import { CorsOriginsService } from '../cors/cors-origins.service'
 import { Shop } from '../entities/shop.entity'
 import type { CustomerDataRequestWebhook } from './compliance.types'
+import { PartnerApiService } from './partner-api.service'
 import {
   type ShopTokenCredentials,
   type ShopifyOfflineTokenResponse,
@@ -52,6 +53,7 @@ export class ShopService {
     private readonly dataSource: DataSource,
     private readonly corsOrigins: CorsOriginsService,
     private readonly config: ConfigService,
+    private readonly partnerApi: PartnerApiService,
   ) {}
 
   async hasActiveInstall(shopDomain: string): Promise<boolean> {
@@ -295,6 +297,80 @@ export class ShopService {
     this.logger.log(`[settings] updated — shop=${shopDomain}`)
 
     return this.getSettings(shopDomain)
+  }
+
+  /**
+   * Live Shopify App Pricing check. Persists the current plan handle when a subscription is
+   * active, and clears a stale handle when Partner API reports none.
+   */
+  async refreshPaidPlan(shopDomain: string): Promise<{
+    paid: boolean
+    planHandle: string | null
+  }> {
+    if (!this.partnerApi.isConfigured()) {
+      throw new Error('Partner API is not configured')
+    }
+
+    const shopifyShopGid = await this.resolveShopifyShopGid(shopDomain)
+    if (!shopifyShopGid) {
+      this.logger.warn(`[billing] cannot check plan — missing shop GID — shop=${shopDomain}`)
+      return { paid: false, planHandle: null }
+    }
+
+    const subscription = await this.partnerApi.getActiveSubscription(shopifyShopGid)
+    if (!subscription) {
+      await this.clearSubscriptionPlan(shopDomain)
+      return { paid: false, planHandle: null }
+    }
+
+    const planHandle =
+      subscription.items.find((item) => item.handle?.trim())?.handle?.trim() ?? null
+    if (planHandle) {
+      const trialEndsAt = subscription.trialEndsAt ? new Date(subscription.trialEndsAt) : null
+      await this.updateSubscriptionPlan(shopDomain, planHandle, trialEndsAt)
+    }
+
+    return { paid: true, planHandle }
+  }
+
+  async confirmPaidPlan(
+    shopDomain: string,
+    planHandle: string,
+  ): Promise<{ paid: boolean; planHandle: string | null }> {
+    if (!this.partnerApi.isConfigured()) {
+      throw new Error('Partner API is not configured')
+    }
+
+    const shopifyShopGid = await this.resolveShopifyShopGid(shopDomain)
+    if (!shopifyShopGid) {
+      this.logger.warn(`[billing] cannot confirm plan — missing shop GID — shop=${shopDomain}`)
+      return { paid: false, planHandle: null }
+    }
+
+    const { valid, subscription } = await this.partnerApi.verifyPlanHandle(
+      shopifyShopGid,
+      planHandle,
+    )
+    if (!valid || !subscription) {
+      return { paid: false, planHandle: null }
+    }
+
+    const trialEndsAt = subscription.trialEndsAt ? new Date(subscription.trialEndsAt) : null
+    await this.updateSubscriptionPlan(shopDomain, planHandle, trialEndsAt)
+    return { paid: true, planHandle }
+  }
+
+  async clearSubscriptionPlan(shopDomain: string): Promise<void> {
+    const shop = await this.shopRepository.findOne({ where: { shopDomain } })
+    if (!shop?.subscriptionPlan) {
+      return
+    }
+
+    shop.subscriptionPlan = null
+    shop.trialEndsAt = null
+    shop.updatedAt = new Date()
+    await this.shopRepository.save(shop)
+    this.logger.log(`[billing] plan cleared — shop=${shopDomain}`)
   }
 
   async updateSubscriptionPlan(

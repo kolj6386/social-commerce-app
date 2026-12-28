@@ -12,6 +12,7 @@ import { PostService } from '../post/post.service'
 import { UpdateShopSettingsDto } from '../shop/dto/update-shop-settings.dto'
 import { ShopService } from '../shop/shop.service'
 import { AdminShop } from './admin-shop.decorator'
+import { ConfirmBillingDto } from './dto/confirm-billing.dto'
 import { ShopifyAdminGuard } from './shopify-admin.guard'
 
 @Controller('api/admin')
@@ -22,6 +23,44 @@ export class AdminController {
     private readonly commentService: CommentService,
     private readonly shopService: ShopService,
   ) {}
+
+  @Get('billing')
+  async getBilling(@AdminShop() shop: string) {
+    try {
+      const billing = await this.shopService.refreshPaidPlan(shop)
+      return new ApiResponse({
+        success: true,
+        message: billing.paid ? 'Active subscription found' : 'No active subscription',
+        data: billing,
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return new ApiResponse({
+        success: false,
+        message: 'Unable to check subscription',
+        errors: { Exception: [message] },
+      })
+    }
+  }
+
+  @Post('billing/confirm')
+  async confirmBilling(@AdminShop() shop: string, @Body() dto: ConfirmBillingDto) {
+    try {
+      const billing = await this.shopService.confirmPaidPlan(shop, dto.planHandle)
+      return new ApiResponse({
+        success: billing.paid,
+        message: billing.paid ? 'Subscription confirmed' : 'Subscription could not be confirmed',
+        data: billing,
+      })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return new ApiResponse({
+        success: false,
+        message: 'Unable to confirm subscription',
+        errors: { Exception: [message] },
+      })
+    }
+  }
 
   @Get('settings')
   async getSettings(@AdminShop() shop: string) {

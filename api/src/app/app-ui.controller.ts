@@ -31,6 +31,20 @@ export class AppUiController {
       return this.handleBillingReturn(req, res, shop, planHandle)
     }
 
+    if (shop) {
+      try {
+        const billing = await this.shopService.refreshPaidPlan(shop)
+        if (!billing.paid) {
+          this.logger.log(`[app] no active subscription — redirecting to billing — shop=${shop}`)
+          return this.redirectTop(res, this.buildPricingPlansUrl(shop), shop)
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : 'Unknown error'
+        this.logger.error(`[app] billing check failed — shop=${shop}, error=${message}`)
+        return res.status(500).send('Unable to check subscription')
+      }
+    }
+
     return this.redirectToFrontend(req, res)
   }
 
@@ -52,7 +66,7 @@ export class AppUiController {
     const shopifyShopGid = await this.shopService.resolveShopifyShopGid(shopDomain)
     if (!shopifyShopGid) {
       this.logger.warn(`[app] could not resolve shop GID — redirecting to billing — shop=${shopDomain}`)
-      return res.redirect(this.buildPricingPlansUrl(shopDomain))
+      return this.redirectTop(res, this.buildPricingPlansUrl(shopDomain), shopDomain)
     }
 
     try {
@@ -65,7 +79,7 @@ export class AppUiController {
         this.logger.warn(
           `[app] subscription invalid or plan mismatch — shop=${shopDomain}, plan_handle=${planHandle}`,
         )
-        return res.redirect(this.buildPricingPlansUrl(shopDomain))
+        return this.redirectTop(res, this.buildPricingPlansUrl(shopDomain), shopDomain)
       }
 
       const trialEndsAt = subscription.trialEndsAt ? new Date(subscription.trialEndsAt) : null
@@ -78,8 +92,38 @@ export class AppUiController {
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Unknown error'
       this.logger.error(`[app] Partner API verification failed — shop=${shopDomain}, error=${message}`)
-      return res.redirect(this.buildPricingPlansUrl(shopDomain))
+      return this.redirectTop(res, this.buildPricingPlansUrl(shopDomain), shopDomain)
     }
+  }
+
+  /** Escape the Shopify admin iframe before opening a top-level Admin URL such as /charges. */
+  private redirectTop(res: Response, targetUrl: string, shopDomain: string) {
+    const apiKey = this.config.get<string>('shopify.apiKey') ?? ''
+    res.removeHeader('X-Frame-Options')
+    res.setHeader(
+      'Content-Security-Policy',
+      `frame-ancestors https://${shopDomain} https://admin.shopify.com https://*.spin.dev;`,
+    )
+    res.setHeader('Content-Type', 'text/html; charset=utf-8')
+    const html = `<!DOCTYPE html>
+      <html lang="en">
+        <head>
+          <meta charset="utf-8" />
+          <meta name="shopify-api-key" content="${apiKey}" />
+          <script src="https://cdn.shopify.com/shopifycloud/app-bridge.js"></script>
+        </head>
+        <body>
+          <script>
+            var target = ${JSON.stringify(targetUrl)};
+            if (window.top === window.self) {
+              window.location.href = target;
+            } else {
+              open(target, "_top");
+            }
+          </script>
+        </body>
+      </html>`
+    return res.status(200).send(html)
   }
 
   private redirectToFrontend(req: Request, res: Response) {

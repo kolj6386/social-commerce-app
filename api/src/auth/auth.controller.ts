@@ -21,7 +21,11 @@ export class AuthController {
 
   /** App entry — Shopify loads this as application_url with ?shop=&host=&embedded=1 */
   @Get()
-  async entry(@Query() query: ShopifyInstallQueryDto, @Res() res: Response) {
+  async entry(
+    @Query() query: ShopifyInstallQueryDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
     this.logger.log(`[entry] start — shop=${query.shop}, host=${query.host ?? '(none)'}`)
 
     if (!query.shop) {
@@ -54,7 +58,7 @@ export class AuthController {
       )
     }
 
-    const uiUrl = this.buildAppUiUrl(query.shop, query.host)
+    const uiUrl = this.buildAppUiUrl(query.shop, query.host, req.originalUrl)
     this.logger.log(`[entry] already installed — redirecting to UI — shop=${query.shop}, url=${uiUrl}`)
     return res.redirect(uiUrl)
   }
@@ -223,7 +227,7 @@ export class AuthController {
   private buildOAuthUrl(shop: string): string {
     const clientId = this.config.get<string>('shopify.apiKey')
     const redirectUri = this.config.get<string>('shopify.oauthRedirectUri')
-    const scope = 'write_products'
+    const scope = 'read_products'
     const nonce = generateNonce()
 
     this.logger.log(
@@ -276,18 +280,24 @@ export class AuthController {
     return res.status(200).send(html)
   }
 
-  private buildAppUiUrl(shop: string, host?: string): string {
-    // Prefer backend /app proxy (forwards query params to SHOPIFY_APP_URL) so redirects are logged.
-    const backendUrl = this.config.get<string>('shopify.backendUrl')
+  private buildAppUiUrl(shop: string, host: string | undefined, originalUrl: string): string {
+    // Send the iframe to the Cloud Run UI and keep Shopify's embed params, including id_token.
     const appUrl = this.config.get<string>('shopify.appUrl') ?? ''
     const appUiPath = this.config.get<string>('shopify.appUiPath') ?? '/app'
-    const base = backendUrl ?? appUrl
-    const uiUrl = new URL(appUiPath, base.endsWith('/') ? base : `${base}/`)
-    uiUrl.searchParams.set('shop', shop)
-    if (host) {
+    const uiUrl = new URL(appUiPath, appUrl.endsWith('/') ? appUrl : `${appUrl}/`)
+    const incoming = new URL(originalUrl, 'https://placeholder.local').searchParams
+    incoming.forEach((value, key) => {
+      uiUrl.searchParams.set(key, value)
+    })
+    if (!uiUrl.searchParams.get('shop')) {
+      uiUrl.searchParams.set('shop', shop)
+    }
+    if (host && !uiUrl.searchParams.get('host')) {
       uiUrl.searchParams.set('host', host)
     }
-    uiUrl.searchParams.set('embedded', '1')
+    if (!uiUrl.searchParams.get('embedded')) {
+      uiUrl.searchParams.set('embedded', '1')
+    }
     return uiUrl.toString()
   }
 }
