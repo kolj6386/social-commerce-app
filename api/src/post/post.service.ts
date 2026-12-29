@@ -50,13 +50,16 @@ export class PostService {
     const resultsPerPage = query.resultsPerPage ?? 10
     const approvedPosts = query.approvedPosts ?? true
     const commentsPerPost = Math.max(0, this.config.get<number>('feedCommentsPerPost') ?? 5)
+    const productId = query.productId && query.productId > 0 ? query.productId : null
 
     const flatPosts = await this.dataSource.query<PostFlatRow[]>(
       `
       WITH page_posts AS (
         SELECT p."Id"
         FROM "Posts" p
-        WHERE p."Shop" = $1 AND p."ApprovedPost" = $2
+        WHERE p."Shop" = $1
+          AND p."ApprovedPost" = $2
+          AND ($6::bigint IS NULL OR p."ProductId" = $6::bigint)
         ORDER BY p."PostCreated" DESC
         OFFSET $3 LIMIT $4
       ),
@@ -125,7 +128,14 @@ export class PostService {
           GROUP BY cr."CommentId"
       ) cr ON c."Id" = cr."CommentId"
       ORDER BY p."PostCreated" DESC, c."CreatedAt" DESC NULLS LAST`,
-      [shop, approvedPosts, (pageNumber - 1) * resultsPerPage, resultsPerPage, commentsPerPost],
+      [
+        shop,
+        approvedPosts,
+        (pageNumber - 1) * resultsPerPage,
+        resultsPerPage,
+        commentsPerPost,
+        productId,
+      ],
     )
 
     return this.groupFlatPosts(flatPosts ?? [])

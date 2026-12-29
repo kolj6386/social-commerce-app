@@ -36,4 +36,12 @@ export class ContentQueryDto {
   @IsBoolean()
   @ApiPropertyOptional({ type: Boolean, default: true })
   approvedPosts?: boolean = true
+
+  /** Shopify product id. When set, the feed is limited to that product. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @ApiPropertyOptional()
+  productId?: number
 }
